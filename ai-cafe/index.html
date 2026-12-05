@@ -254,11 +254,10 @@
         <h2>予約フォーム</h2>
         <p class="lead">下の項目を入力して、いちばん下の「申し込む」ボタンを押してください。</p>
 
-        <form id="reserveForm" action="https://formsubmit.co/kousa@muse.ai" method="POST">
+        <form id="reserveForm">
           <input type="hidden" name="_subject" value="AIカフェ教室 予約申込" />
           <input type="hidden" name="_template" value="table" />
           <input type="hidden" name="_captcha" value="false" />
-          <input type="hidden" name="_next" id="nextField" value="" />
           <input type="text" name="_honey" style="display:none" tabindex="-1" autocomplete="off" />
 
           <div class="field">
@@ -356,8 +355,9 @@
             <textarea id="question" name="聞きたいこと・困っていること" placeholder="例：怪しいメールが届いて心配です／花の名前を調べられるようになりたいです"></textarea>
           </div>
 
-          <button type="submit" class="submit-btn">この内容で申し込む</button>
-          <p class="after-note">送信すると完了の案内画面に移ります。<br />その後、パソコンあらいから確認のメールを送りますのでお待ちください。予約はまだ確定ではありません。</p>
+          <p id="formStatus" role="alert" style="display:none; font-weight:700; font-size:1.05rem; line-height:1.6; margin:0 0 14px; padding:12px 14px; border-radius:12px; background:var(--soft); border:2px solid var(--line-strong);"></p>
+          <button type="submit" class="submit-btn" id="submitBtn">この内容で申し込む</button>
+          <p class="after-note">送信すると、このページのまま完了の案内が出ます。<br />その後、パソコンあらいから確認のメールを送りますのでお待ちください。予約はまだ確定ではありません。</p>
         </form>
       </section>
 
@@ -377,10 +377,14 @@
 
     <script>
       (function () {
-        // 送信後にこのページへ戻ってきたとき、完了案内を表示する
-        var params = new URLSearchParams(window.location.search);
         var thanks = document.getElementById('thanks');
         var formCard = document.getElementById('formCard');
+        var form = document.getElementById('reserveForm');
+        var submitBtn = document.getElementById('submitBtn');
+        var statusBox = document.getElementById('formStatus');
+
+        // 旧方式のリンクで戻ってきたときの完了表示（互換用）
+        var params = new URLSearchParams(window.location.search);
         if (params.get('sent') === '1') {
           thanks.classList.add('show');
           formCard.style.display = 'none';
@@ -391,11 +395,60 @@
           formCard.style.display = '';
           formCard.scrollIntoView({ behavior: 'smooth' });
         });
-        // FormSubmit の送信後リダイレクト先を、このページ自身（完了表示つき）に設定する
-        var next = document.getElementById('nextField');
-        if (next) {
-          next.value = window.location.href.split(/[?#]/)[0] + '?sent=1';
+
+        function showStatus(msg) {
+          statusBox.textContent = msg;
+          statusBox.style.display = 'block';
         }
+        function hideStatus() { statusBox.style.display = 'none'; }
+
+        // FormSubmit の画面へは遷移せず、裏側（AJAX）で送信する。
+        // 送信中・成功・失敗のすべてをこのページの中で表示する。
+        form.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var honey = form.querySelector('input[name="_honey"]');
+          if (honey && honey.value) { return; }
+
+          var data = {};
+          new FormData(form).forEach(function (value, key) { data[key] = value; });
+          delete data['_honey'];
+          data['_subject'] = 'AIカフェ教室 予約申込';
+          data['_template'] = 'table';
+          data['_captcha'] = 'false';
+
+          submitBtn.disabled = true;
+          var originalLabel = submitBtn.textContent;
+          submitBtn.textContent = '送信中です…';
+          showStatus('送信しています。そのままお待ちください。');
+
+          var controller = ('AbortController' in window) ? new AbortController() : null;
+          var timer = controller ? setTimeout(function () { controller.abort(); }, 30000) : null;
+
+          fetch('https://formsubmit.co/ajax/kousa@muse.ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(data),
+            signal: controller ? controller.signal : undefined
+          }).then(function (res) {
+            if (timer) { clearTimeout(timer); }
+            if (!res.ok) { throw new Error('bad status ' + res.status); }
+            return res.json().catch(function () { return {}; });
+          }).then(function () {
+            hideStatus();
+            form.reset();
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalLabel;
+            thanks.classList.add('show');
+            formCard.style.display = 'none';
+            thanks.scrollIntoView({ behavior: 'smooth' });
+          }).catch(function () {
+            if (timer) { clearTimeout(timer); }
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalLabel;
+            showStatus('うまく送れなかったようです。少し待ってから、もう一度「この内容で申し込む」ボタンを押してください。何度も押すと重なって届くことがあります。つながらないときは、お電話（090-4767-8582）でも申し込めます。');
+            statusBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+        });
       })();
     </script>
   </body>
